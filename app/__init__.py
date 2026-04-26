@@ -1,0 +1,1 @@
+"""DocSearch application package."""

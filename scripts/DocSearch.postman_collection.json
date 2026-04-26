@@ -1,0 +1,456 @@
+{
+  "info": {
+    "name": "DocSearch API",
+    "description": "Distributed Document Search Service — complete API collection.\n\nSetup:\n1. Set the `base_url` variable to your server (default: http://localhost:80)\n2. Run 'Create Tenant' first — it auto-saves the api_key to the collection variable\n3. All subsequent requests use that api_key automatically\n\nEnvironment variables used:\n  base_url    — API base (default http://localhost:80)\n  master_key  — Master admin key (default master-key-change-in-prod)\n  api_key     — Auto-set after 'Create Tenant'\n  tenant_id   — Auto-set after 'Create Tenant'\n  doc_id      — Auto-set after 'Index Document'",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url",   "value": "http://localhost:80",              "type": "string" },
+    { "key": "master_key", "value": "master-key-change-in-prod",        "type": "string" },
+    { "key": "api_key",    "value": "",                                  "type": "string" },
+    { "key": "tenant_id",  "value": "",                                  "type": "string" },
+    { "key": "doc_id",     "value": "",                                  "type": "string" }
+  ],
+  "item": [
+
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveness Check",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/health", "host": ["{{base_url}}"], "path": ["health"] },
+            "description": "Basic liveness probe. Returns 200 if the process is alive. Used by Docker HEALTHCHECK and load balancer."
+          }
+        },
+        {
+          "name": "Readiness Check",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/health/ready", "host": ["{{base_url}}"], "path": ["health", "ready"] },
+            "description": "Readiness probe — checks DB and cache connectivity. Returns 503 if any dependency is down."
+          }
+        },
+        {
+          "name": "Metrics",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/metrics", "host": ["{{base_url}}"], "path": ["metrics"] },
+            "description": "Operational metrics: document counts, active tenants, cache stats, runtime config."
+          }
+        },
+        {
+          "name": "Service Info",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{base_url}}/", "host": ["{{base_url}}"], "path": [""] },
+            "description": "Service root — lists all available endpoints."
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Tenant Management",
+      "item": [
+        {
+          "name": "Create Tenant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('api_key',   body.api_key);",
+                  "    pm.collectionVariables.set('tenant_id', body.id);",
+                  "    console.log('Tenant created. api_key saved:', body.api_key);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",     "value": "{{master_key}}" },
+              { "key": "Content-Type",  "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Corp\",\n  \"metadata\": {\n    \"plan\": \"enterprise\",\n    \"region\": \"us-east-1\"\n  }\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/tenants", "host": ["{{base_url}}"], "path": ["api", "v1", "tenants"] },
+            "description": "Create a new tenant. Requires master API key. The api_key in the response is shown only once — save it. This request auto-saves api_key and tenant_id to collection variables."
+          }
+        },
+        {
+          "name": "List Tenants",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{master_key}}" } ],
+            "url": { "raw": "{{base_url}}/api/v1/tenants", "host": ["{{base_url}}"], "path": ["api", "v1", "tenants"] },
+            "description": "List all tenants. Admin only."
+          }
+        },
+        {
+          "name": "Get Tenant",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": { "raw": "{{base_url}}/api/v1/tenants/{{tenant_id}}", "host": ["{{base_url}}"], "path": ["api", "v1", "tenants", "{{tenant_id}}"] },
+            "description": "Get tenant details. Tenants can only view their own record."
+          }
+        },
+        {
+          "name": "Tenant Stats",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": { "raw": "{{base_url}}/api/v1/tenants/{{tenant_id}}/stats", "host": ["{{base_url}}"], "path": ["api", "v1", "tenants", "{{tenant_id}}", "stats"] },
+            "description": "Document counts and storage stats for a tenant."
+          }
+        },
+        {
+          "name": "Get JWT Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('jwt_token', body.access_token);",
+                  "    console.log('JWT saved');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"api_key\": \"{{api_key}}\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/auth/token", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "token"] },
+            "description": "Exchange an API key for a short-lived JWT (24h). Use the token as: Authorization: Bearer <token>"
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Documents",
+      "item": [
+        {
+          "name": "Index Document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('doc_id', body.id);",
+                  "    console.log('doc_id saved:', body.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",    "value": "{{api_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\":    \"PostgreSQL Full-Text Search Guide\",\n  \"content\":  \"PostgreSQL provides tsvector and tsquery types for full-text search. A GIN index makes queries fast even on millions of rows. The ts_rank function scores results by relevance using BM25-style ranking.\",\n  \"author\":   \"Alice Chen\",\n  \"tags\":     [\"postgresql\", \"database\", \"fts\"],\n  \"doc_type\": \"tutorial\",\n  \"language\": \"en\",\n  \"metadata\": { \"version\": \"16\", \"difficulty\": \"intermediate\" }\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/documents", "host": ["{{base_url}}"], "path": ["api", "v1", "documents"] },
+            "description": "Index a new document. Provide an 'id' field to upsert by stable ID. The doc_id is auto-saved for subsequent requests."
+          }
+        },
+        {
+          "name": "Index Document (upsert with stable ID)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",    "value": "{{api_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\":       \"my-stable-doc-001\",\n  \"title\":    \"Redis Caching Patterns\",\n  \"content\":  \"Redis LRU eviction and TTL support make it ideal for caching search results and session data. Use Redis Sentinel for high availability.\",\n  \"author\":   \"Bob Roy\",\n  \"tags\":     [\"redis\", \"cache\", \"performance\"],\n  \"doc_type\": \"guide\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/documents", "host": ["{{base_url}}"], "path": ["api", "v1", "documents"] },
+            "description": "Upsert: providing a stable 'id' means subsequent calls with the same id update the document rather than creating a new one. Safe to retry."
+          }
+        },
+        {
+          "name": "Get Document",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": { "raw": "{{base_url}}/api/v1/documents/{{doc_id}}", "host": ["{{base_url}}"], "path": ["api", "v1", "documents", "{{doc_id}}"] },
+            "description": "Retrieve a single document by ID. Response is cached (TTL 5 min). Only returns documents belonging to the authenticated tenant."
+          }
+        },
+        {
+          "name": "List Documents",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/documents?page=1&size=20",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "documents"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "size", "value": "20" }
+              ]
+            },
+            "description": "Paginated list of all live documents for the authenticated tenant."
+          }
+        },
+        {
+          "name": "Delete Document",
+          "request": {
+            "method": "DELETE",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": { "raw": "{{base_url}}/api/v1/documents/{{doc_id}}", "host": ["{{base_url}}"], "path": ["api", "v1", "documents", "{{doc_id}}"] },
+            "description": "Soft-delete a document. The row is retained for audit. The document disappears from all search results immediately."
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Search",
+      "item": [
+        {
+          "name": "Basic Search",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=postgresql+database",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [ { "key": "q", "value": "postgresql+database" } ]
+            },
+            "description": "Full-text search with BM25 ranking. Returns hits with _score, _snippet (highlighted), and facets."
+          }
+        },
+        {
+          "name": "Fuzzy Search",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=postgre&fuzzy=true",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",     "value": "postgre" },
+                { "key": "fuzzy", "value": "true" }
+              ]
+            },
+            "description": "Fuzzy/prefix search — 'postgre' matches 'PostgreSQL'. Uses FTS5 wildcard (*) on SQLite and pg_trgm trigram similarity on PostgreSQL."
+          }
+        },
+        {
+          "name": "Search with Facet Filter (doc_type)",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=database&doc_type=tutorial",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",        "value": "database" },
+                { "key": "doc_type", "value": "tutorial" }
+              ]
+            },
+            "description": "Filter search results by document type. Returns only documents matching both the query and the doc_type facet."
+          }
+        },
+        {
+          "name": "Search with Author Filter",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=search&author=Alice",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",      "value": "search" },
+                { "key": "author", "value": "Alice" }
+              ]
+            },
+            "description": "Filter by author (partial case-insensitive match). Useful for finding all documents by a specific person."
+          }
+        },
+        {
+          "name": "Search with Tag Filter",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=caching&tags=redis,performance",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",    "value": "caching" },
+                { "key": "tags", "value": "redis,performance" }
+              ]
+            },
+            "description": "Filter by one or more tags (comma-separated). Only documents tagged with ALL listed tags are returned."
+          }
+        },
+        {
+          "name": "Search with Pagination",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=database&page=2&size=5",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",    "value": "database" },
+                { "key": "page", "value": "2" },
+                { "key": "size", "value": "5" }
+              ]
+            },
+            "description": "Paginated search. Max size=100. Use page and size to walk through large result sets."
+          }
+        },
+        {
+          "name": "Search with Quoted Phrase",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=%22full-text+search%22",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [ { "key": "q", "value": "\"full-text search\"" } ]
+            },
+            "description": "Exact phrase search using quoted terms. The phrase must appear verbatim in the document."
+          }
+        },
+        {
+          "name": "Search (tenant override — admin only)",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{master_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=postgresql&tenant={{tenant_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",      "value": "postgresql" },
+                { "key": "tenant", "value": "{{tenant_id}}" }
+              ]
+            },
+            "description": "Admin-only: search within a specific tenant's documents by passing ?tenant=<id>. Regular tenants always search their own data only."
+          }
+        },
+        {
+          "name": "Search (no highlight)",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-API-Key", "value": "{{api_key}}" } ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/search?q=postgresql&highlight=false",
+              "host": ["{{base_url}}"],
+              "path": ["api", "v1", "search"],
+              "query": [
+                { "key": "q",         "value": "postgresql" },
+                { "key": "highlight", "value": "false" }
+              ]
+            },
+            "description": "Disable snippet highlighting. _snippet will be empty. Slightly faster for high-throughput use cases."
+          }
+        }
+      ]
+    },
+
+    {
+      "name": "Seed Data (run these to populate before searching)",
+      "item": [
+        {
+          "name": "Seed — Python Asyncio",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",    "value": "{{api_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\":    \"Python Asyncio Event Loop\",\n  \"content\":  \"Asyncio enables concurrent code using coroutines and async/await syntax. The event loop efficiently handles IO-bound tasks without threads. Use asyncio.gather for parallel coroutines.\",\n  \"author\":   \"Alice Chen\",\n  \"tags\":     [\"python\", \"async\", \"concurrency\"],\n  \"doc_type\": \"tutorial\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/documents", "host": ["{{base_url}}"], "path": ["api", "v1", "documents"] }
+          }
+        },
+        {
+          "name": "Seed — Redis Caching",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",    "value": "{{api_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\":    \"Redis Caching Strategies\",\n  \"content\":  \"Redis supports TTL-based expiry and LRU eviction policies. Use Redis for session storage and search result caching. Redis Sentinel provides automatic failover for high availability deployments.\",\n  \"author\":   \"Bob Roy\",\n  \"tags\":     [\"redis\", \"cache\", \"performance\"],\n  \"doc_type\": \"guide\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/documents", "host": ["{{base_url}}"], "path": ["api", "v1", "documents"] }
+          }
+        },
+        {
+          "name": "Seed — Machine Learning",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",    "value": "{{api_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\":    \"Machine Learning Fundamentals\",\n  \"content\":  \"Supervised learning trains models on labelled data. Neural networks use gradient descent to minimise loss. Regularisation prevents overfitting in deep learning models.\",\n  \"author\":   \"Carol Diaz\",\n  \"tags\":     [\"ml\", \"ai\", \"deep-learning\"],\n  \"doc_type\": \"article\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/documents", "host": ["{{base_url}}"], "path": ["api", "v1", "documents"] }
+          }
+        },
+        {
+          "name": "Seed — Docker Builds",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "X-API-Key",    "value": "{{api_key}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\":    \"Docker Multi-Stage Builds\",\n  \"content\":  \"Multi-stage Docker builds separate the build environment from the runtime image, reducing final image size significantly. Use COPY --from to pull only needed artifacts into the production layer.\",\n  \"author\":   \"Bob Roy\",\n  \"tags\":     [\"docker\", \"devops\", \"containers\"],\n  \"doc_type\": \"guide\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/api/v1/documents", "host": ["{{base_url}}"], "path": ["api", "v1", "documents"] }
+          }
+        }
+      ]
+    }
+
+  ]
+}
